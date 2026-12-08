@@ -439,12 +439,12 @@ TXT;
     public function testHygienePathsAreRepeatedInEveryBotGroup(): void
     {
         $this->configureInjectMode($this->sampleBots());
-        $this->config->method('getCrawlHygienePaths')->willReturn(['/checkout/', '/*?*product_list_order=']);
+        $this->config->method('getCrawlHygienePaths')->willReturn(['/checkout/', '/*?product_list_order=']);
 
         $output = $this->injector->process("User-agent: *\nDisallow: /tmp/\n");
 
         $this->assertSame(1, substr_count($this->groupOf($output, 'OAI-SearchBot'), 'Disallow: /checkout/'));
-        $this->assertStringContainsString('Disallow: /*?*product_list_order=', $this->groupOf($output, 'PerplexityBot'));
+        $this->assertStringContainsString('Disallow: /*?product_list_order=', $this->groupOf($output, 'PerplexityBot'));
         $this->assertStringContainsString('Allow: /', $this->groupOf($output, 'PerplexityBot'));
     }
 
@@ -525,6 +525,72 @@ TXT;
         $twice = $this->injector->process($once);
 
         $this->assertSame($once, $twice);
+    }
+
+    // ── v4.3.0 sorting and filter rules for every crawler ───────────────────
+
+    public function testQueryRulesJoinTheStoresWildcardGroupInPlace(): void
+    {
+        $this->configureInjectMode($this->sampleBots());
+        $this->config->method('applyQueryRulesToWildcard')->willReturn(true);
+        $this->config->method('getQueryParamPaths')->willReturn(['/*?color=', '/*&color=']);
+
+        $output = $this->injector->process("User-agent: *\nDisallow: /checkout/\n\n# Store note\n");
+
+        $this->assertSame(1, substr_count($output, 'User-agent: *'));
+        $this->assertStringContainsString(
+            "User-agent: *\nDisallow: /checkout/\nDisallow: /*?color=\nDisallow: /*&color=\n",
+            $output
+        );
+        $this->assertStringContainsString('# Store note', $output);
+    }
+
+    public function testQueryRulesAlreadyInTheWildcardGroupAreNotRepeated(): void
+    {
+        $this->configureInjectMode($this->sampleBots());
+        $this->config->method('applyQueryRulesToWildcard')->willReturn(true);
+        $this->config->method('getQueryParamPaths')->willReturn(['/*?color=', '/*&color=']);
+
+        $once  = $this->injector->process("User-agent: *\nDisallow: /*?color=\n");
+        $twice = $this->injector->process($once);
+
+        $this->assertSame(1, substr_count($this->groupOf($once, '*'), 'Disallow: /*?color='));
+        $this->assertSame(1, substr_count($this->groupOf($once, '*'), 'Disallow: /*&color='));
+        $this->assertSame($once, $twice);
+    }
+
+    public function testWildcardGroupIsUntouchedWhileTheOptionIsOff(): void
+    {
+        $this->configureInjectMode($this->sampleBots());
+        $this->config->method('getQueryParamPaths')->willReturn(['/*?color=', '/*&color=']);
+
+        $output = $this->injector->process("User-agent: *\nDisallow: /checkout/\n");
+
+        $this->assertStringNotContainsString('color', $this->groupOf($output, '*'));
+    }
+
+    public function testReplaceModeWritesQueryRulesIntoItsWildcardGroup(): void
+    {
+        $this->configureReplaceMode($this->sampleBots());
+        $this->config->method('applyQueryRulesToWildcard')->willReturn(true);
+        $this->config->method('getQueryParamPaths')->willReturn(['/*?color=', '/*&color=']);
+
+        $output = $this->injector->process("User-agent: *\nDisallow: /tmp/\n");
+
+        $wildcard = $this->groupOf($output, '*');
+        $this->assertStringContainsString("Disallow: /tmp/\nDisallow: /*?color=\nDisallow: /*&color=", $wildcard);
+    }
+
+    public function testReplaceModeAddsQueryRulesToCustomContent(): void
+    {
+        $this->configureReplaceMode($this->sampleBots());
+        $this->config->method('applyQueryRulesToWildcard')->willReturn(true);
+        $this->config->method('getQueryParamPaths')->willReturn(['/*?color=']);
+        $this->config->method('getCustomContent')->willReturn("User-agent: *\nDisallow: /private/");
+
+        $output = $this->injector->process('');
+
+        $this->assertStringContainsString("User-agent: *\nDisallow: /private/\nDisallow: /*?color=", $output);
     }
 
     public function testValidateWarnsWithoutWildcardGroup(): void

@@ -15,6 +15,45 @@ Fixes the **"robots.txt — AI Bot Access"** signal in [`angeo/module-aeo-audit`
 
 ---
 
+## What's new in 4.3
+
+**Filtered category URLs, found for you.** Layered navigation gives a
+category page one URL for every mix of filters and sort orders. They show the
+products of the category page itself, and almost every fetch misses the page
+cache. Crawlers that follow the filter links can spend most of their visits
+there.
+
+- **Automatic filters** (on): every attribute with *Use in Layered
+  Navigation*, plus the category filter `cat`, becomes a rule in each managed
+  bot group. No list to type. Pagination (`p`) stays crawlable.
+- **Two exact rules per parameter**: `Disallow: /*?color=` and
+  `Disallow: /*&color=`. The 4.1 form `/*?*color=` also matched
+  `?watercolor=`. The sorting rules use the new form too.
+- **Apply sorting and filter rules to all crawlers** (off): adds the same
+  rules to your own `User-agent: *` group, in place. Search engines and AI
+  crawlers this module does not manage (Bytespider, for example) follow
+  that group. Off by default because it changes what search engines crawl.
+- Saving an attribute that joins or leaves layered navigation purges
+  robots.txt from the page cache (built-in and Varnish).
+
+```
+User-agent: GPTBot
+Allow: /
+Disallow: /checkout/
+…
+Disallow: /*?product_list_order=
+Disallow: /*&product_list_order=
+Disallow: /*?cat=
+Disallow: /*&cat=
+Disallow: /*?color=
+Disallow: /*&color=
+```
+
+Stores whose filters are paths, not query parameters (an SEO URL module),
+need their own rules under *Extra Disallow paths*.
+
+---
+
 ## What's new in 4.1
 
 **Crawl hygiene.** A bot with its own `User-agent` group ignores
@@ -26,15 +65,6 @@ also block layered navigation filters by attribute code. When the file has
 no `User-agent: *` group at all, one is added, so search engines get rules
 too. Settings: *Stores → Configuration → Angeo → Robots.txt AEO → Crawl
 Hygiene*.
-
-```
-User-agent: GPTBot
-Allow: /
-Disallow: /checkout/
-Disallow: /customer/
-Disallow: /*?*product_list_order=
-Disallow: /*?*color=
-```
 
 ---
 
@@ -156,6 +186,7 @@ That's it. The module is enabled with sensible defaults — all 10 mainstream AI
 | **General** | Enable/disable, choose Inject or Replace mode |
 | **AI Crawlers** | Tick which bots to allow. Bots marked ★ are critical for AEO Audit pass |
 | **AI Crawler Path Overrides** | Per-bot `Allow:`, `Disallow:`, `Crawl-delay:` |
+| **Crawl Hygiene** | Private pages, sorting and filter rules for every managed bot; optionally for `User-agent: *` too |
 | **Sitemap Directive** | Auto-detect from `Magento_Sitemap`, manual list, or none |
 | **Live Preview** | Renders the AEO block that will be injected |
 

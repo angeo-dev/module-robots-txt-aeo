@@ -6,6 +6,7 @@ namespace Angeo\RobotsTxtAeo\Model;
 
 use Angeo\RobotsTxtAeo\Model\Bot\BotDefinition;
 use Angeo\RobotsTxtAeo\Model\Bot\BotRegistry;
+use Angeo\RobotsTxtAeo\Model\Catalog\FilterableAttributes;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Store\Model\ScopeInterface;
 
@@ -32,6 +33,7 @@ class Config
     public function __construct(
         private readonly ScopeConfigInterface $scopeConfig,
         private readonly BotRegistry          $botRegistry,
+        private readonly FilterableAttributes $filterableAttributes,
     ) {}
 
     // ─── General toggles ─────────────────────────────────────────────────────
@@ -191,6 +193,9 @@ class Config
     /** Toolbar parameters: same products, other order or page size. */
     public const SORT_PARAMS = ['product_list_order', 'product_list_dir', 'product_list_limit', 'product_list_mode'];
 
+    /** The category filter on an anchor category's page (4.3.0). */
+    public const CATEGORY_FILTER_PARAM = 'cat';
+
     public function isCrawlHygieneEnabled(?int $storeId = null): bool
     {
         return $this->getBool('crawl_hygiene/enabled', $storeId, true);
@@ -215,8 +220,36 @@ class Config
     }
 
     /**
+     * Whether the layered navigation attributes and "cat" become filter rules.
+     *
+     * @since 4.3.0
+     * @param int|null $storeId
+     * @return bool
+     */
+    public function detectLayeredNavigationFilters(?int $storeId = null): bool
+    {
+        return $this->isCrawlHygieneEnabled($storeId)
+            && $this->getBool('crawl_hygiene/auto_filters', $storeId, true);
+    }
+
+    /**
+     * Whether the sorting and filter rules also join the store's wildcard group.
+     *
+     * Crawlers without a group of their own follow "User-agent: *".
+     *
+     * @since 4.3.0
+     * @param int|null $storeId
+     * @return bool
+     */
+    public function applyQueryRulesToWildcard(?int $storeId = null): bool
+    {
+        return $this->isCrawlHygieneEnabled($storeId)
+            && $this->getBool('crawl_hygiene/wildcard_query_rules', $storeId, false);
+    }
+
+    /**
      * Disallow values for every managed bot group: Magento private pages,
-     * sorting parameters, configured filter parameters and extra paths.
+     * sorting and filter parameters, and extra paths.
      * Not sanitised here; the injector sanitises at render time.
      *
      * @return string[]
@@ -232,22 +265,69 @@ class Config
             $paths = self::MAGENTO_PRIVATE_PATHS;
         }
 
-        $params = $this->getBool('crawl_hygiene/sort_params', $storeId, true) ? self::SORT_PARAMS : [];
-        foreach ($this->splitList($this->getString('crawl_hygiene/filter_params', $storeId, '')) as $param) {
-            $param = strtolower($param);
-            if (preg_match('/^[a-z0-9_]{1,64}$/', $param)) {
-                $params[] = $param;
-            }
-        }
-        foreach (array_unique($params) as $param) {
-            $paths[] = '/*?*' . $param . '=';
-        }
+        $paths = array_merge($paths, $this->getQueryParamPaths($storeId));
 
         foreach ($this->splitList($this->getString('crawl_hygiene/extra_disallow', $storeId, '')) as $path) {
             $paths[] = $path[0] === '/' || $path[0] === '*' ? $path : '/' . $path;
         }
 
         return array_values(array_unique($paths));
+    }
+
+    /**
+     * Disallow values for sorted and filtered URLs, two for each parameter.
+     *
+     * One for the parameter first in the query string ("/*?color=") and one
+     * for a later one ("/*&color="). A single "/*?*color=" would also match
+     * "?watercolor=". Pagination ("p") is never one of them.
+     *
+     * @since 4.3.0 (before, one "/*?*name=" value per parameter)
+     * @param int|null $storeId
+     * @return string[]
+     */
+    public function getQueryParamPaths(?int $storeId = null): array
+    {
+        if (!$this->isCrawlHygieneEnabled($storeId)) {
+            return [];
+        }
+
+        $paths = [];
+        foreach ($this->getQueryParams($storeId) as $param) {
+            $paths[] = '/*?' . $param . '=';
+            $paths[] = '/*&' . $param . '=';
+        }
+
+        return $paths;
+    }
+
+    /**
+     * Query parameters to keep crawlers away from.
+     *
+     * The toolbar's, then the category filter and the layered navigation
+     * attributes, then the codes typed in "Block layered navigation filters".
+     *
+     * @since 4.3.0
+     * @param int|null $storeId
+     * @return string[]
+     */
+    public function getQueryParams(?int $storeId = null): array
+    {
+        $params = $this->getBool('crawl_hygiene/sort_params', $storeId, true) ? self::SORT_PARAMS : [];
+
+        $codes = [];
+        if ($this->detectLayeredNavigationFilters($storeId)) {
+            $codes = [self::CATEGORY_FILTER_PARAM, ...$this->filterableAttributes->getCodes()];
+        }
+        $codes = array_merge($codes, $this->splitList($this->getString('crawl_hygiene/filter_params', $storeId, '')));
+
+        foreach ($codes as $code) {
+            $code = strtolower($code);
+            if (preg_match('/^[a-z0-9_]{1,64}$/', $code)) {
+                $params[] = $code;
+            }
+        }
+
+        return array_values(array_unique($params));
     }
 
     /**

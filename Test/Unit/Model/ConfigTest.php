@@ -6,6 +6,7 @@ namespace Angeo\RobotsTxtAeo\Test\Unit\Model;
 
 use Angeo\RobotsTxtAeo\Model\Bot\BotDefinition;
 use Angeo\RobotsTxtAeo\Model\Bot\BotRegistry;
+use Angeo\RobotsTxtAeo\Model\Catalog\FilterableAttributes;
 use Angeo\RobotsTxtAeo\Model\Config;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Store\Model\ScopeInterface;
@@ -16,13 +17,15 @@ class ConfigTest extends TestCase
 {
     private ScopeConfigInterface&MockObject $scopeConfig;
     private BotRegistry&MockObject          $botRegistry;
+    private FilterableAttributes&MockObject $filterable;
     private Config                          $config;
 
     protected function setUp(): void
     {
         $this->scopeConfig = $this->createMock(ScopeConfigInterface::class);
         $this->botRegistry = $this->createMock(BotRegistry::class);
-        $this->config      = new Config($this->scopeConfig, $this->botRegistry);
+        $this->filterable  = $this->createMock(FilterableAttributes::class);
+        $this->config      = new Config($this->scopeConfig, $this->botRegistry, $this->filterable);
     }
 
     // ── General getters ─────────────────────────────────────────────────────
@@ -58,9 +61,12 @@ class ConfigTest extends TestCase
 
         $this->assertContains('/checkout/', $paths);
         $this->assertContains('/customer/', $paths);
-        $this->assertContains('/*?*product_list_order=', $paths);
+        $this->assertContains('/*?product_list_order=', $paths);
+        $this->assertContains('/*&product_list_order=', $paths);
         $this->assertTrue($this->config->addWildcardGroup());
         $this->assertTrue($this->config->inheritWildcardDisallows());
+        $this->assertTrue($this->config->detectLayeredNavigationFilters());
+        $this->assertFalse($this->config->applyQueryRulesToWildcard());
     }
 
     public function testCrawlHygieneAddsFiltersAndExtraPaths(): void
@@ -69,16 +75,74 @@ class ConfigTest extends TestCase
             static fn (string $path): ?string => match ($path) {
                 'angeo_robots_txt_aeo/crawl_hygiene/magento_private' => '0',
                 'angeo_robots_txt_aeo/crawl_hygiene/sort_params'     => '0',
+                'angeo_robots_txt_aeo/crawl_hygiene/auto_filters'    => '0',
                 'angeo_robots_txt_aeo/crawl_hygiene/filter_params'   => "color\nbad code\nPrice",
                 'angeo_robots_txt_aeo/crawl_hygiene/extra_disallow'  => "tmp/\n/private/",
                 default                                              => null,
             }
         );
+        $this->filterable->expects($this->never())->method('getCodes');
 
         $this->assertSame(
-            ['/*?*color=', '/*?*price=', '/tmp/', '/private/'],
+            ['/*?color=', '/*&color=', '/*?price=', '/*&price=', '/tmp/', '/private/'],
             $this->config->getCrawlHygienePaths()
         );
+    }
+
+    // ── Layered navigation filters (4.3.0) ──────────────────────────────────
+
+    public function testLayeredNavigationAttributesAndCategoryFilterAreReadByDefault(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn(null);
+        $this->filterable->method('getCodes')->willReturn(['climate', 'color', 'price']);
+
+        $this->assertSame(
+            [...Config::SORT_PARAMS, 'cat', 'climate', 'color', 'price'],
+            $this->config->getQueryParams()
+        );
+    }
+
+    public function testTypedCodesAreAddedToTheDetectedOnesOnce(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturnCallback(
+            static fn (string $path): ?string => match ($path) {
+                'angeo_robots_txt_aeo/crawl_hygiene/sort_params'   => '0',
+                'angeo_robots_txt_aeo/crawl_hygiene/filter_params' => "Color\nsize\nmy code",
+                default                                            => null,
+            }
+        );
+        $this->filterable->method('getCodes')->willReturn(['color', "bad\ncode"]);
+
+        $this->assertSame(['cat', 'color', 'size'], $this->config->getQueryParams());
+    }
+
+    public function testQueryParamPathsAreTwoRulesPerParameter(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturnCallback(
+            static fn (string $path): ?string => $path === 'angeo_robots_txt_aeo/crawl_hygiene/sort_params' ? '0' : null
+        );
+        $this->filterable->method('getCodes')->willReturn(['color']);
+
+        $paths = $this->config->getQueryParamPaths();
+
+        $this->assertSame(['/*?cat=', '/*&cat=', '/*?color=', '/*&color='], $paths);
+        $this->assertNotContains('/*?p=', $paths, 'pagination stays crawlable');
+    }
+
+    public function testNoQueryRulesWhileCrawlHygieneIsOff(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturnCallback(
+            static fn (string $path): ?string => match ($path) {
+                'angeo_robots_txt_aeo/crawl_hygiene/enabled'              => '0',
+                'angeo_robots_txt_aeo/crawl_hygiene/wildcard_query_rules' => '1',
+                default                                                   => null,
+            }
+        );
+        $this->filterable->expects($this->never())->method('getCodes');
+
+        $this->assertSame([], $this->config->getQueryParamPaths());
+        $this->assertFalse($this->config->detectLayeredNavigationFilters());
+        $this->assertFalse($this->config->applyQueryRulesToWildcard());
     }
 
     public function testCrawlHygieneOffReturnsNothing(): void

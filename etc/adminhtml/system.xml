@@ -345,10 +345,18 @@
                     <depends><field id="enabled">1</field></depends>
                 </field>
 
+                <field id="auto_filters" translate="label comment" type="select" sortOrder="45"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Block layered navigation filters automatically</label>
+                    <comment><![CDATA[Every attribute with <em>Use in Layered Navigation</em>, plus the category filter <code>cat</code>, becomes two rules: <code>Disallow: /*?color=</code> and <code>Disallow: /*&amp;color=</code>. Filtered URLs show the products of the category page itself. Pagination stays crawlable.]]></comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <depends><field id="enabled">1</field></depends>
+                </field>
+
                 <field id="filter_params" translate="label comment" type="textarea" sortOrder="50"
                        showInDefault="1" showInWebsite="1" showInStore="1">
                     <label>Block layered navigation filters</label>
-                    <comment><![CDATA[Attribute codes used as URL filters, one per line or comma-separated (for example <code>price</code>, <code>color</code>, <code>size</code>). Each becomes <code>Disallow: /*?*code=</code>. Leave empty to allow filter URLs. Tip: angeo/module-agent-activity 1.2+ lists the query keys crawlers actually use.]]></comment>
+                    <comment><![CDATA[More filter parameters, one per line or comma-separated (for example from a filter module that uses its own names). Each becomes <code>Disallow: /*?code=</code> and <code>Disallow: /*&amp;code=</code>, next to the ones found automatically. Tip: angeo/module-agent-activity lists the query keys crawlers actually use.]]></comment>
                     <backend_model>Angeo\RobotsTxtAeo\Model\Config\Backend\QueryParamList</backend_model>
                     <depends><field id="enabled">1</field></depends>
                 </field>
@@ -365,6 +373,14 @@
                        showInDefault="1" showInWebsite="1" showInStore="1">
                     <label>Add a User-agent: * group when there is none</label>
                     <comment>Without a wildcard group, Googlebot, Bingbot and every other bot get no rules at all. The added group carries the rules above.</comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <depends><field id="enabled">1</field></depends>
+                </field>
+
+                <field id="wildcard_query_rules" translate="label comment" type="select" sortOrder="80"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Apply sorting and filter rules to all crawlers</label>
+                    <comment><![CDATA[Adds the sorting and filter rules above to your own <code>User-agent: *</code> group too. Crawlers without a group of their own follow that group: search engines, and AI crawlers this module does not manage, such as Bytespider. Your other lines stay as they are. Off by default because it changes what search engines crawl.]]></comment>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                     <depends><field id="enabled">1</field></depends>
                 </field>

@@ -15,7 +15,8 @@ use Magento\Framework\Exception\LocalizedException;
  * Layered navigation filter parameters (attribute codes) for crawl hygiene.
  *
  * Accepts attribute codes only: lower-case letters, digits and underscores.
- * Each one is written as "Disallow: /*?*code=" in every managed bot group.
+ * Each one is written as "Disallow: /*?code=" and "Disallow: /*&code=" in
+ * every managed bot group (4.3.0; one "/*?*code=" line before).
  *
  * @since 4.1.0
  */

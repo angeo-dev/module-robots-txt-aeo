@@ -141,6 +141,13 @@ class RobotsInjector
         $addWildcard   = !$hasWildcard && $this->config->addWildcardGroup($storeId);
         $wildcardRules = $addWildcard ? $this->sanitizer->paths($this->config->getCrawlHygienePaths($storeId)) : [];
 
+        if ($hasWildcard && $this->config->applyQueryRulesToWildcard($storeId)) {
+            $cleaned = $this->attachDisallowsToWildcardGroup(
+                $cleaned,
+                $this->sanitizer->paths($this->config->getQueryParamPaths($storeId))
+            );
+        }
+
         $block = $this->buildAngeoBlock(
             $enabledBots,
             $perBot ? $signalLines : [],
@@ -289,6 +296,53 @@ class RobotsInjector
         return implode("\n", $lines);
     }
 
+    /**
+     * Add Disallow lines to the existing wildcard group, in place.
+     *
+     * Only the ones the group does not have yet, after its last line. The
+     * store's other lines are not touched.
+     *
+     * @since 4.3.0
+     * @param string $content
+     * @param string[] $paths sanitised Disallow values
+     * @return string
+     */
+    private function attachDisallowsToWildcardGroup(string $content, array $paths): string
+    {
+        if (trim($content) === '' || $paths === []) {
+            return $content;
+        }
+
+        $parsed = $this->parser->parse($content);
+        $target = null;
+
+        foreach ($parsed->groups as $group) {
+            if ($group->matches('*') && $group->hasSpan()) {
+                $target = $group; // last wildcard group wins
+            }
+        }
+
+        if ($target === null) {
+            return $content;
+        }
+
+        $missing = [];
+        foreach ($paths as $path) {
+            if (!in_array($path, $target->disallow, true)) {
+                $missing[] = 'Disallow: ' . $path;
+            }
+        }
+
+        if ($missing === []) {
+            return $content;
+        }
+
+        $lines = $parsed->lines;
+        array_splice($lines, (int) $target->endLine + 1, 0, $missing);
+
+        return implode("\n", $lines);
+    }
+
     private function hasWildcardGroup(string $content): bool
     {
         if (trim($content) === '') {
@@ -328,8 +382,13 @@ class RobotsInjector
             $this->hygienePaths($existingContent, $storeId)
         );
 
+        $queryRules = $this->config->applyQueryRulesToWildcard($storeId)
+            ? $this->sanitizer->paths($this->config->getQueryParamPaths($storeId))
+            : [];
+
         $customContent = $this->sanitizer->block($this->config->getCustomContent($storeId));
         if (trim($customContent) !== '') {
+            $customContent = $this->attachDisallowsToWildcardGroup(trim($customContent), $queryRules);
             $wildcard = "\n" . trim($customContent) . "\n";
             if (!$perBot && $signalLines !== []) {
                 $wildcard .= $this->signalGroup($signalLines, $storeId);
@@ -345,16 +404,11 @@ class RobotsInjector
         $wildcard .= "User-agent: *\n";
 
         $custom = $this->sanitizer->paths($this->parser->getWildcardDisallows($parsed));
-        if (!empty($custom)) {
-            foreach ($custom as $disallow) {
-                $wildcard .= 'Disallow: ' . $disallow . "\n";
-            }
-        } else {
-            $wildcard .= "Disallow: /checkout/\n";
-            $wildcard .= "Disallow: /customer/\n";
-            $wildcard .= "Disallow: /catalog/product_compare/\n";
-            $wildcard .= "Disallow: /catalogsearch/\n";
-            $wildcard .= "Disallow: /search/\n";
+        if (empty($custom)) {
+            $custom = ['/checkout/', '/customer/', '/catalog/product_compare/', '/catalogsearch/', '/search/'];
+        }
+        foreach (array_values(array_unique(array_merge($custom, $queryRules))) as $disallow) {
+            $wildcard .= 'Disallow: ' . $disallow . "\n";
         }
 
         $wildcard .= "Allow: /\n";

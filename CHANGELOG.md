@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.0] — 2026-12-08
+
+> Minor release. **Output changes for existing installs:** managed bot
+> groups now carry rules for every attribute used in layered navigation and
+> for `cat`, and every query-parameter rule is written as two exact lines.
+> Turn *Block layered navigation filters automatically* off to keep only
+> the filters you typed.
+
+### Added
+
+- **Block layered navigation filters automatically** (*Crawl Hygiene*, on).
+  The codes of all product attributes with *Use in Layered Navigation*
+  (`is_filterable` > 0), plus the category filter `cat`, are added to the
+  filter parameters (`Model\Catalog\FilterableAttributes`, one query per
+  request; a failed read gives no codes and robots.txt is still served).
+  Codes typed in *Block layered navigation filters* are added to them.
+  Found on demo.angeo.dev: with the typed list empty, one crawler made
+  48,000 requests to filtered category URLs in four weeks.
+- **Apply sorting and filter rules to all crawlers** (*Crawl Hygiene*, off).
+  The sorting and filter rules are added to the store's own
+  `User-agent: *` group, in place and without duplicates, in Inject and
+  Replace mode. Crawlers without a group of their own follow that group.
+- **robots.txt is purged from the page cache** when an attribute joins or
+  leaves layered navigation, or is deleted while in it
+  (`Observer\PurgeRobotsOnFilterableAttributeChange`, on the attribute's
+  commit events, through `clean_cache_by_tags`: built-in cache and
+  Varnish). Only store views that use the automatic filters are purged.
+- `Config::getQueryParams()` and `Config::getQueryParamPaths()`.
+
+### Changed
+
+- **Two exact rules per query parameter**: `Disallow: /*?color=` and
+  `Disallow: /*&color=` instead of `Disallow: /*?*color=`, which also
+  matched `?watercolor=`. Applies to the sorting parameters too.
+- `Model\Config` takes `Model\Catalog\FilterableAttributes` as a new
+  constructor argument. Requires `magento/module-eav`.
+
 ## [4.2.0] — 2026-11-23
 
 ### Added

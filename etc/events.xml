@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:Event/etc/events.xsd">
+    <!--
+        robots.txt names the attributes used in layered navigation (Crawl Hygiene,
+        4.3.0). An attribute that joins or leaves layered navigation purges robots.txt
+        from the page cache. Post-commit events: a request cannot cache the old rules
+        again before the commit.
+    -->
+    <event name="catalog_entity_attribute_save_commit_after">
+        <observer name="angeo_robots_txt_aeo_purge_on_attribute_save"
+                  instance="Angeo\RobotsTxtAeo\Observer\PurgeRobotsOnFilterableAttributeChange"/>
+    </event>
+    <event name="catalog_entity_attribute_delete_commit_after">
+        <observer name="angeo_robots_txt_aeo_purge_on_attribute_delete"
+                  instance="Angeo\RobotsTxtAeo\Observer\PurgeRobotsOnFilterableAttributeChange"/>
+    </event>
+</config>
